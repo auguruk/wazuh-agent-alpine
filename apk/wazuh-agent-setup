@@ -1,0 +1,68 @@
+#!/bin/sh
+# Configure the Wazuh agent's manager connection and enrolment in /var/ossec/etc/ossec.conf.
+set -eu
+CONF=/var/ossec/etc/ossec.conf
+manager="" port=1514 name="" group="" password="" reg_server="" reg_port=1515
+
+usage() {
+	cat <<USAGE
+Usage: wazuh-agent-setup --manager ADDRESS [options]
+  --manager ADDRESS        Wazuh manager address (required)
+  --port PORT              manager event port (default 1514)
+  --name NAME              agent name (default: hostname)
+  --group GROUP[,GROUP]    agent group(s)
+  --password PASSWORD      enrolment password (written to /var/ossec/etc/authd.pass)
+  --password-file FILE     read the enrolment password from FILE
+  --registration-server A  enrolment address (default: the manager)
+  --registration-port P    enrolment port (default 1515)
+Restart the agent afterwards: rc-service wazuh-agent restart
+USAGE
+	exit "${1:-0}"
+}
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--manager) manager="$2"; shift 2 ;;
+		--port) port="$2"; shift 2 ;;
+		--name) name="$2"; shift 2 ;;
+		--group) group="$2"; shift 2 ;;
+		--password) password="$2"; shift 2 ;;
+		--password-file) password="$(cat "$2")"; shift 2 ;;
+		--registration-server) reg_server="$2"; shift 2 ;;
+		--registration-port) reg_port="$2"; shift 2 ;;
+		-h|--help) usage 0 ;;
+		*) echo "unknown option: $1" >&2; usage 1 ;;
+	esac
+done
+[ -n "$manager" ] || usage 1
+[ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
+[ -n "$reg_server" ] || reg_server="$manager"
+
+enroll="    <enrollment>\n      <enabled>yes</enabled>\n      <manager_address>$reg_server</manager_address>\n      <port>$reg_port</port>"
+[ -n "$name" ] && enroll="$enroll\n      <agent_name>$name</agent_name>"
+[ -n "$group" ] && enroll="$enroll\n      <groups>$group</groups>"
+[ -n "$password" ] && enroll="$enroll\n      <authorization_pass_path>etc/authd.pass</authorization_pass_path>"
+enroll="$enroll\n    </enrollment>"
+
+tmp=$(mktemp)
+awk -v mgr="$manager" -v port="$port" -v enroll="$enroll" '
+	/<client>/ { in_client = 1 }
+	in_client && /<server>/ { in_server = 1; server_seen++ }
+	in_server && server_seen == 1 && /<address>/ { sub(/<address>.*<\/address>/, "<address>" mgr "</address>") }
+	in_server && server_seen == 1 && /<port>/ { sub(/<port>.*<\/port>/, "<port>" port "</port>") }
+	in_server && /<\/server>/ { in_server = 0 }
+	in_client && /<enrollment>/ { skip = 1 }
+	skip { if (/<\/enrollment>/) skip = 0; next }
+	in_client && /<\/client>/ { gsub(/\\n/, "\n", enroll); print enroll; in_client = 0 }
+	{ print }
+' "$CONF" > "$tmp"
+grep -q "<address>$manager</address>" "$tmp" || { rm -f "$tmp"; echo "could not find <client><server> in $CONF" >&2; exit 1; }
+cat "$tmp" > "$CONF"; rm -f "$tmp"
+
+if [ -n "$password" ]; then
+	umask 027
+	printf '%s\n' "$password" > /var/ossec/etc/authd.pass
+	chown root:wazuh /var/ossec/etc/authd.pass; chmod 640 /var/ossec/etc/authd.pass
+fi
+echo "Configured manager $manager:$port, enrolment $reg_server:$reg_port${name:+, name $name}."
+echo "Start or restart the agent: rc-service wazuh-agent restart"

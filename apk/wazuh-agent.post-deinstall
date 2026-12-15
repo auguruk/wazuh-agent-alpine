@@ -1,0 +1,5 @@
+#!/bin/sh
+deluser wazuh 2>/dev/null
+delgroup wazuh 2>/dev/null
+# configuration, enrolment key and logs are left in /var/ossec; remove it to wipe the agent completely
+exit 0

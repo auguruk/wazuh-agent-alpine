@@ -1,0 +1,21 @@
+#!/bin/sh
+base=/var/ossec
+touch $base/logs/active-responses.log $base/etc/client.keys
+chown wazuh:wazuh $base/logs/active-responses.log
+chown root:wazuh $base/etc/client.keys && chmod 640 $base/etc/client.keys
+(
+	cd $base/packages_files || exit 0
+	. ./src/init/dist-detect.sh
+	./gen_ossec.sh conf agent "${DIST_NAME:-alpine}" "${DIST_VER:-0}.${DIST_SUBVER:-0}" $base > $base/etc/ossec.conf.new &&
+	./add_localfiles.sh $base >> $base/etc/ossec.conf.new &&
+	mv $base/etc/ossec.conf.new $base/etc/ossec.conf
+)
+chown root:wazuh $base/etc/ossec.conf && chmod 660 $base/etc/ossec.conf
+cat <<MSG
+*
+* Wazuh agent installed. Point it at your manager and start it:
+*   wazuh-agent-setup --manager <manager-address> [--name <agent-name>] [--password <enrolment-password>]
+*   rc-update add wazuh-agent default && rc-service wazuh-agent start
+*
+MSG
+exit 0

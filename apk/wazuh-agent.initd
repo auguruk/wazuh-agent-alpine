@@ -1,0 +1,33 @@
+#!/sbin/openrc-run
+# OpenRC service for the Wazuh agent
+
+name="Wazuh agent"
+description="Wazuh security monitoring agent"
+_control=/var/ossec/bin/wazuh-control
+
+depend() {
+	need net
+	use dns logger
+	after firewall
+}
+
+start() {
+	ebegin "Starting $name"
+	$_control start >/dev/null
+	eend $?
+}
+
+stop() {
+	ebegin "Stopping $name"
+	$_control stop >/dev/null
+	eend $?
+}
+
+status() {
+	if $_control status 2>/dev/null | grep -q "wazuh-agentd is running"; then
+		einfo "status: started"
+		return 0
+	fi
+	einfo "status: stopped"
+	return 3
+}

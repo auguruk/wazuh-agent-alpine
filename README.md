@@ -15,7 +15,37 @@ It is much smaller than the official Amazon Linux based image.
 
 > Unofficial community image. Not affiliated with or endorsed by Wazuh, Inc.
 
-## Quick start
+## Native Alpine package (.apk)
+
+The same build is also packaged as a signed native `.apk` for Alpine hosts without Docker. It is in
+[Releases](https://github.com/auguruk/wazuh-agent-alpine/releases) and has been tested on Alpine 3.22, x86_64.
+
+```sh
+# 1. Trust the package signing key
+wget -O /etc/apk/keys/auguruk@users.noreply.github.com-6b20c00e.rsa.pub \
+  https://raw.githubusercontent.com/auguruk/wazuh-agent-alpine/main/keys/auguruk@users.noreply.github.com-6b20c00e.rsa.pub
+
+# 2. Install
+wget https://github.com/auguruk/wazuh-agent-alpine/releases/download/apk-4.14.11-r1/wazuh-agent-4.14.11-r1.apk
+apk add ./wazuh-agent-4.14.11-r1.apk
+
+# 3. Point it at your manager, then start it now and at boot
+wazuh-agent-setup --manager wazuh.example.com --name "$(hostname)" --password 'your-enrolment-password'
+rc-update add wazuh-agent default
+rc-service wazuh-agent start
+```
+
+`wazuh-agent-setup --help` lists all options: event port, group, separate enrolment server/port and password file.
+The `WAZUH_MANAGER=... apk add` form from Wazuh's docs does not work, because apk does not pass environment variables to package scripts.
+
+- **Upgrades** (`apk add ./wazuh-agent-<newer>.apk`) keep `ossec.conf`, `client.keys`, `authd.pass`,
+  `local_internal_options.conf` and `etc/shared`. If the agent was running, it is stopped and restarted.
+- **Removal** (`apk del wazuh-agent`) stops the agent and removes the `wazuh` user. The config, agent key and logs are
+  left in `/var/ossec`. Delete that folder to wipe the agent completely.
+- Build it yourself: `apk/build.sh`. It builds in a container and signs with a key from `~/.abuild-wazuh-agent`,
+  which it creates if missing.
+
+## Quick start (container)
 
 ```sh
 docker run -d --name wazuh-agent --hostname "$(hostname)" \

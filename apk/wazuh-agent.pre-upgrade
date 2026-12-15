@@ -1,0 +1,10 @@
+#!/bin/sh
+base=/var/ossec
+rm -f $base/tmp/wazuh.restart
+if $base/bin/wazuh-control status 2>/dev/null | grep -q "wazuh-agentd is running"; then
+	touch $base/tmp/wazuh.restart
+	$base/bin/wazuh-control stop >/dev/null 2>&1
+fi
+# keep configuration, enrolment key and manager-pushed files across the upgrade
+rm -rf $base/tmp/etc.upgrade && cp -a $base/etc $base/tmp/etc.upgrade
+exit 0

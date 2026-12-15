@@ -1,0 +1,4 @@
+#!/bin/sh
+addgroup -S wazuh 2>/dev/null
+adduser -S -D -H -G wazuh -h /var/ossec -s /sbin/nologin -g wazuh wazuh 2>/dev/null
+exit 0

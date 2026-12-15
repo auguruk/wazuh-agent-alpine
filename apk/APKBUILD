@@ -1,0 +1,99 @@
+# Contributor: auguruk <auguruk@users.noreply.github.com>
+# Maintainer: auguruk <auguruk@users.noreply.github.com>
+# Unofficial build of the Wazuh agent for Alpine Linux (musl). Not affiliated with Wazuh, Inc.
+# Build as root with `abuild -F`: Wazuh's install.sh installs into /var/ossec of the build system.
+pkgname=wazuh-agent
+pkgver=4.14.11
+pkgrel=1
+pkgdesc="Wazuh security agent, built from source for Alpine Linux (unofficial)"
+url="https://github.com/auguruk/wazuh-agent-alpine"
+arch="x86_64"
+license="GPL-2.0-only"
+depends="bash procps"
+makedepends="build-base bash curl cmake automake autoconf libtool linux-headers openssl-dev
+	python3 gettext-dev git perl patch clang llvm elfutils-dev zlib-dev zstd-dev
+	argp-standalone expat-dev"
+install="$pkgname.pre-install $pkgname.post-install $pkgname.pre-upgrade
+	$pkgname.post-upgrade $pkgname.pre-deinstall $pkgname.post-deinstall"
+source="$pkgname-$pkgver.tar.gz::https://github.com/wazuh/wazuh/archive/refs/tags/v$pkgver.tar.gz
+	musl_compat.h
+	wazuh-agent.initd
+	wazuh-agent-setup
+	"
+builddir="$srcdir/wazuh-$pkgver"
+# net: Wazuh fetches its bundled dependencies and the eBPF helper clones libbpf during the build
+options="!check net"
+# Wazuh bundles private copies of these in /var/ossec/lib: do not advertise them as system providers
+somask="libgcc_s.so.1 libstdc++.so.6 libbpf.so.1"
+_base=/var/ossec
+
+prepare() {
+	default_prepare
+
+	# Bundled dependency sources
+	make -C src deps TARGET=agent EXTERNAL_SRC_ONLY=yes
+
+	# musl: no GLOB_BRACE / GLOB_ONLYDIR in glob(), used by the bundled rpm library
+	sed -i '1i #ifndef GLOB_BRACE\n#define GLOB_BRACE 0\n#endif\n#ifndef GLOB_ONLYDIR\n#define GLOB_ONLYDIR 0\n#endif /* musl compat */' \
+		src/external/rpm/rpmio/rpmglob.c
+
+	# musl: glibc-only interfaces used by the inventory (data_provider) code
+	local d=src/data_provider/src/extended_sources f
+	for f in $d/wrappers/unix/linux/passwd_wrapper.hpp $d/wrappers/unix/linux/group_wrapper.hpp \
+		$d/wrappers/unix/linux/pread_wrapper.hpp $d/users/src/logged_in_users_linux.cpp; do
+		sed -i "1i #include \"$srcdir/musl_compat.h\"" "$f"
+	done
+}
+
+build() {
+	# eBPF FIM helper: clang with -g, only the BPF object + skeleton (the x86 libmodern.so cannot build)
+	mkdir -p src/external/libbpf-bootstrap/build
+	(
+		cd src/external/libbpf-bootstrap/build
+		cmake -DCMAKE_C_COMPILER=clang -DCMAKE_C_FLAGS=-g ..
+		make -j1 libbpf-build bpftool-build vmlinux.h
+		make -j1 change_libbpf_include
+		test -f modern.bpf.o
+	)
+
+	# Berkeley DB is not a make dependency of the agent target when built from source
+	make -C src -j"${JOBS:-$(nproc)}" TARGET=agent external/libdb/build_unix/.libs/libdb-18.1.a
+	make -C src -j"${JOBS:-$(nproc)}" TARGET=agent
+
+	cat > etc/preloaded-vars.conf <<-PRELOAD
+		USER_LANGUAGE="en"
+		USER_NO_STOP="y"
+		USER_INSTALL_TYPE="agent"
+		USER_DIR="$_base"
+		USER_DELETE_DIR="y"
+		USER_ENABLE_ACTIVE_RESPONSE="y"
+		USER_ENABLE_SYSCHECK="y"
+		USER_ENABLE_ROOTCHECK="y"
+		USER_ENABLE_SYSCOLLECTOR="y"
+		USER_ENABLE_SCA="y"
+		USER_UPDATE="n"
+		USER_AGENT_SERVER_IP="MANAGER_IP"
+		USER_AUTO_START="n"
+		USER_CA_STORE="n"
+	PRELOAD
+	./install.sh
+}
+
+package() {
+	mkdir -p "$pkgdir"/var
+	cp -a $_base "$pkgdir"/var/
+	rm -f "$pkgdir"$_base/logs/*.log "$pkgdir"$_base/var/run/* "$pkgdir"$_base/etc/client.keys
+	find "$pkgdir"$_base -name '*.a' -delete
+
+	# Files used by post-install to generate ossec.conf for the target system
+	local p="$pkgdir"$_base/packages_files
+	mkdir -p "$p"/src/init "$p"/etc/templates/config/generic "$p"/etc/templates/config/alpine
+	cp -a gen_ossec.sh add_localfiles.sh VERSION.json "$p"/
+	cp -a src/init/dist-detect.sh src/init/shared.sh src/init/inst-functions.sh \
+		src/init/template-select.sh "$p"/src/init/
+	cp -a etc/templates/config/generic/* "$p"/etc/templates/config/generic/
+	cp -a etc/templates/config/alpine/* "$p"/etc/templates/config/alpine/
+
+	install -Dm755 "$srcdir"/wazuh-agent.initd "$pkgdir"/etc/init.d/wazuh-agent
+	install -Dm750 "$srcdir"/wazuh-agent-setup "$pkgdir"/usr/sbin/wazuh-agent-setup
+}

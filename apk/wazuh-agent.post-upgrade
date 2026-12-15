@@ -1,0 +1,13 @@
+#!/bin/sh
+base=/var/ossec
+if [ -d $base/tmp/etc.upgrade ]; then
+	for f in ossec.conf client.keys local_internal_options.conf authd.pass shared; do
+		[ -e $base/tmp/etc.upgrade/$f ] && rm -rf "$base/etc/$f" && cp -a "$base/tmp/etc.upgrade/$f" "$base/etc/$f"
+	done
+	rm -rf $base/tmp/etc.upgrade
+fi
+if [ -f $base/tmp/wazuh.restart ]; then
+	rm -f $base/tmp/wazuh.restart
+	$base/bin/wazuh-control start >/dev/null 2>&1
+fi
+exit 0
