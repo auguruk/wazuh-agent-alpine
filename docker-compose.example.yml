@@ -1,0 +1,22 @@
+# Example: run the agent on a Docker host, reading the host filesystem read-only.
+services:
+  wazuh-agent:
+    image: majjudd/wazuh-agent-alpine:4.14.11
+    container_name: wazuh-agent
+    hostname: my-docker-host          # shown in the Wazuh dashboard if WAZUH_AGENT_NAME is unset
+    restart: unless-stopped
+    environment:
+      WAZUH_MANAGER_SERVER: wazuh.example.com
+      # WAZUH_MANAGER_PORT: "1514"
+      # WAZUH_REGISTRATION_SERVER: wazuh.example.com
+      # WAZUH_REGISTRATION_PORT: "1515"
+      WAZUH_AGENT_NAME: my-docker-host
+      # WAZUH_AGENT_GROUP: default
+      WAZUH_REGISTRATION_PASSWORD: ${WAZUH_REGISTRATION_PASSWORD:-}
+    volumes:
+      - agent_etc:/var/ossec/etc                        # keeps client.keys across restarts
+      - /:/host:ro                                      # host files for FIM / log collection
+      # - ./ossec.conf:/wazuh-config-mount/etc/ossec.conf:ro   # optional custom config
+
+volumes:
+  agent_etc:
